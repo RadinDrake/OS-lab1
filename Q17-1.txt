@@ -1,0 +1,1 @@
+25:  elf = (struct elfhdr*)0x10000;  // scratch space

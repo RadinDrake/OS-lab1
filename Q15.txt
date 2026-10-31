@@ -1,0 +1,10 @@
+13:  cli                         # BIOS enabled interrupts; disable
+23:seta20.1:
+26:  jnz     seta20.1
+31:seta20.2:
+34:  jnz     seta20.2
+42:  lgdt    gdtdesc
+44:  orl     $CR0_PE, %eax
+51:  ljmp    $(SEG_KCODE<<3), $start32
+64:  # Set up the stack pointer and call into C.
+66:  call    bootmain

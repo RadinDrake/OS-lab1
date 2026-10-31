@@ -1,0 +1,1 @@
+44:  orl     $CR0_PE, %eax

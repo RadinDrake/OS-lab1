@@ -1,0 +1,4 @@
+bootblock:   DOS/MBR boot sector
+bootblock.o: ELF 32-bit LSB executable, Intel 80386, version 1 (SYSV), statically linked, with debug_info, not stripped
+kernel:      ELF 32-bit LSB executable, Intel 80386, version 1 (SYSV), statically linked, with debug_info, not stripped
+_ls:         cannot open `_ls' (No such file or directory)

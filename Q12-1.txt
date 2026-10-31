@@ -1,0 +1,26 @@
+2-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie -fno-pic -nostdinc -I. -c bootasm.S
+3:ld -m    elf_i386 -N -e start -Ttext 0x7C00 -o bootblock.o bootasm.o bootmain.o
+4:objdump -S bootblock.o > bootblock.asm
+5:objcopy -S -O binary -j .text bootblock.o bootblock
+6:./sign.pl bootblock
+7-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie   -c -o bio.o bio.c
+8-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie   -c -o console.o console.c
+9-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie   -c -o exec.o exec.c
+10-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie   -c -o file.o file.c
+11-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie   -c -o fs.o fs.c
+12-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie   -c -o ide.o ide.c
+--
+37-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie -fno-pic -nostdinc -I. -c entryother.S
+38:ld -m    elf_i386 -N -e start -Ttext 0x7000 -o bootblockother.o entryother.o
+39:objcopy -S -O binary -j .text bootblockother.o entryother
+40:objdump -S bootblockother.o > entryother.asm
+41-gcc -fno-pic -static -fno-builtin -fno-strict-aliasing -O2 -Wall -MD -ggdb -m32 -Werror -fno-omit-frame-pointer -Wno-error=array-bounds -Wno-error=infinite-recursion -fno-stack-protector -fno-pie -no-pie -nostdinc -I. -c initcode.S
+42-ld -m    elf_i386 -N -e start -Ttext 0 -o initcode.out initcode.o
+43-objcopy -S -O binary initcode.out initcode
+44-objdump -S initcode.o > initcode.asm
+45-ld -m    elf_i386 -T kernel.ld -o kernel entry.o bio.o console.o exec.o file.o fs.o ide.o ioapic.o kalloc.o kbd.o lapic.o log.o main.o mp.o picirq.o pipe.o proc.o sleeplock.o spinlock.o string.o swtch.o syscall.o sysfile.o sysproc.o trapasm.o trap.o uart.o vectors.o vm.o  -b binary initcode entryother
+46-objdump -S kernel > kernel.asm
+--
+48-dd if=/dev/zero of=xv6.img count=10000
+49:dd if=bootblock of=xv6.img conv=notrunc
+50-dd if=kernel of=xv6.img seek=1 conv=notrunc

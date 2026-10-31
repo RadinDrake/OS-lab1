@@ -1,0 +1,2 @@
+8010000c T entry
+0010000c T _start
