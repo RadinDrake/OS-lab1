@@ -22,7 +22,7 @@ main(void)
   printf(1, "\nOperating Systems Project :)))\n");
   printf(1, "Group Members:\n");
   printf(1, "(drum roll!!!!)\n");
-  printf(1, "1. Arefe \n");
+  printf(1, "1. Arefeh \n");
   printf(1, "2. Yasaman \n");
   printf(1, "3. Radin\n");
   printf(1, "\n\n");
