@@ -53,6 +53,26 @@ int fork1(void);  // Fork but panics on failure.
 void panic(char*);
 struct cmd *parsecmd(char*);
 
+// Shell input line size; matches the console's INPUT_BUF.
+#define MAXLINE   128
+// Size of a command after alias expansion (alias value + arguments).
+#define MAXEXP    (2*MAXLINE)
+
+// History: the last HISTSIZE commands. Command number k (1-based,
+// never reused) lives in history[(k-1) % HISTSIZE].
+#define HISTSIZE  10
+char history[HISTSIZE][MAXLINE];
+int histcount;   // number of commands ever added
+
+// Aliases: valid until this shell exits.
+#define NALIAS    16
+#define ALIASNAME 32
+struct alias {
+  char name[ALIASNAME];
+  char value[MAXLINE];
+} aliases[NALIAS];
+int naliases;
+
 // Execute cmd.  Never returns.
 void
 runcmd(struct cmd *cmd)
@@ -142,10 +162,222 @@ getcmd(char *buf, int nbuf)
 }
 
 int
+isblank(char c)
+{
+  return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v';
+}
+
+// Does c end the first word of a command?
+int
+endofword(char c)
+{
+  return c == 0 || isblank(c) || strchr("<|>&;()", c) != 0;
+}
+
+int
+startswith(char *s, char *prefix)
+{
+  while(*prefix)
+    if(*s++ != *prefix++)
+      return 0;
+  return 1;
+}
+
+int
+isnumber(char *s)
+{
+  if(*s == 0)
+    return 0;
+  for(; *s; s++)
+    if(*s < '0' || *s > '9')
+      return 0;
+  return 1;
+}
+
+// Remove leading and trailing whitespace (including the newline).
+void
+trim(char *s)
+{
+  int i, n;
+
+  for(i = 0; isblank(s[i]); i++)
+    ;
+  n = strlen(s + i);
+  memmove(s, s + i, n + 1);
+  while(n > 0 && isblank(s[n-1]))
+    s[--n] = 0;
+}
+
+// Return command number n, or 0 if it is not in the history.
+char*
+histget(int n)
+{
+  if(n < 1 || n > histcount || n <= histcount - HISTSIZE)
+    return 0;
+  return history[(n-1) % HISTSIZE];
+}
+
+// Return the most recent command that starts with prefix, or 0.
+char*
+histfind(char *prefix)
+{
+  int n;
+
+  for(n = histcount; n >= 1 && n > histcount - HISTSIZE; n--)
+    if(startswith(histget(n), prefix))
+      return histget(n);
+  return 0;
+}
+
+void
+histadd(char *cmd)
+{
+  histcount++;
+  strcpy(history[(histcount-1) % HISTSIZE], cmd);
+}
+
+void
+histprint(void)
+{
+  int n;
+
+  n = histcount - HISTSIZE + 1;
+  if(n < 1)
+    n = 1;
+  for(; n <= histcount; n++)
+    printf(1, "%d  %s\n", n, histget(n));
+}
+
+// History expansion. If line starts with !!, !n or !prefix, replace
+// that word with the matching command; the rest of the line is kept.
+// Returns 1 if expanded, 0 if there was nothing to expand, -1 on error.
+int
+histexpand(char *line)
+{
+  char word[MAXLINE], tmp[MAXLINE];
+  char *rest, *found;
+  int i;
+
+  if(line[0] != '!' || endofword(line[1]))
+    return 0;
+
+  for(i = 0; !endofword(line[i]); i++)
+    word[i] = line[i];
+  word[i] = 0;
+  rest = line + i;
+
+  if(strcmp(word, "!!") == 0)
+    found = histget(histcount);
+  else if(isnumber(word + 1))
+    found = histget(atoi(word + 1));
+  else
+    found = histfind(word + 1);
+
+  if(found == 0){
+    printf(2, "%s: event not found\n", word);
+    return -1;
+  }
+  if(strlen(found) + strlen(rest) >= MAXLINE){
+    printf(2, "%s: command too long\n", word);
+    return -1;
+  }
+  strcpy(tmp, found);
+  strcpy(tmp + strlen(tmp), rest);
+  strcpy(line, tmp);
+  return 1;
+}
+
+struct alias*
+aliasfind(char *name)
+{
+  int i;
+
+  for(i = 0; i < naliases; i++)
+    if(strcmp(aliases[i].name, name) == 0)
+      return &aliases[i];
+  return 0;
+}
+
+// Builtin: "alias" lists aliases, "alias name=command" defines one.
+// Everything after the first '=' is the command.
+void
+aliascmd(char *arg)
+{
+  struct alias *a;
+  char *eq;
+  int i, n;
+
+  while(isblank(*arg))
+    arg++;
+
+  if(*arg == 0){
+    for(i = 0; i < naliases; i++)
+      printf(1, "alias %s=%s\n", aliases[i].name, aliases[i].value);
+    return;
+  }
+
+  eq = strchr(arg, '=');
+  if(eq == 0 || eq == arg){
+    printf(2, "usage: alias name=command\n");
+    return;
+  }
+  n = eq - arg;
+  for(i = 0; i < n; i++){
+    if(endofword(arg[i]) || arg[i] == '!'){
+      printf(2, "alias: invalid name\n");
+      return;
+    }
+  }
+  if(n >= ALIASNAME){
+    printf(2, "alias: name too long\n");
+    return;
+  }
+
+  *eq = 0;
+  if((a = aliasfind(arg)) == 0){
+    if(naliases == NALIAS){
+      printf(2, "alias: too many aliases\n");
+      return;
+    }
+    a = &aliases[naliases++];
+    strcpy(a->name, arg);
+  }
+  strcpy(a->value, eq + 1);
+}
+
+// Alias expansion: if the first word of line is exactly an alias
+// name, replace it with the alias value. Done once (not recursive).
+void
+aliasexpand(char *line, char *out)
+{
+  char word[MAXLINE];
+  struct alias *a;
+  int i;
+
+  for(i = 0; !endofword(line[i]); i++)
+    word[i] = line[i];
+  word[i] = 0;
+
+  if(i > 0 && (a = aliasfind(word)) != 0){
+    strcpy(out, a->value);
+    strcpy(out + strlen(out), line + i);
+  } else
+    strcpy(out, line);
+}
+
+// Is the first word of cmd exactly name?
+int
+isbuiltin(char *cmd, char *name)
+{
+  return startswith(cmd, name) && endofword(cmd[strlen(name)]);
+}
+
+int
 main(void)
 {
-  static char buf[100];
-  int fd;
+  static char buf[MAXLINE];
+  static char cmd[MAXEXP];
+  int fd, r;
 
   // Ensure that three file descriptors are open.
   while((fd = open("console", O_RDWR)) >= 0){
@@ -156,16 +388,38 @@ main(void)
   }
 
   // Read and run input commands.
+  // Order: history expansion, then alias expansion, then run.
+  // History and aliases are kept here in the parent so that
+  // they survive the child that runs each command.
   while(getcmd(buf, sizeof(buf)) >= 0){
-    if(buf[0] == 'c' && buf[1] == 'd' && buf[2] == ' '){
+    trim(buf);
+    if(buf[0] == 0)
+      continue;
+
+    if((r = histexpand(buf)) < 0)
+      continue;
+    if(r > 0)
+      printf(1, "%s\n", buf);   // show the command before running it
+    histadd(buf);               // "!!" etc. are never stored themselves
+
+    aliasexpand(buf, cmd);
+
+    if(isbuiltin(cmd, "history")){
+      histprint();
+      continue;
+    }
+    if(isbuiltin(cmd, "alias")){
+      aliascmd(cmd + 5);
+      continue;
+    }
+    if(cmd[0] == 'c' && cmd[1] == 'd' && cmd[2] == ' '){
       // Chdir must be called by the parent, not the child.
-      buf[strlen(buf)-1] = 0;  // chop \n
-      if(chdir(buf+3) < 0)
-        printf(2, "cannot cd %s\n", buf+3);
+      if(chdir(cmd+3) < 0)
+        printf(2, "cannot cd %s\n", cmd+3);
       continue;
     }
     if(fork1() == 0)
-      runcmd(parsecmd(buf));
+      runcmd(parsecmd(cmd));
     wait();
   }
   exit();
